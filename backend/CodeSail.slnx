@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/CodeSail.Api/CodeSail.Api.csproj" />
+  <Project Path="src/CodeSail.Core/CodeSail.Core.csproj" />
+  <Project Path="tests/CodeSail.Tests/CodeSail.Tests.csproj" />
+</Solution>
