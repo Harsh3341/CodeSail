@@ -42,8 +42,8 @@ public sealed class PostgresDeploymentStore(DbDataSource source) : IDeploymentSt
     public async Task AddDeploymentAsync(Deployment deployment, CancellationToken cancellationToken)
     {
         const string sql = """
-            INSERT INTO "Deployment" (id, project_id, status, "createdAt", "updatedAt")
-            VALUES (@id, @project, CAST(@status AS "DeployementStatus"), @created, @updated)
+            INSERT INTO "Deployment" (id, project_id, status, "createdAt", "updatedAt", azure_managed)
+            VALUES (@id, @project, CAST(@status AS "DeployementStatus"), @created, @updated, TRUE)
             """;
         await using DbCommand command = source.CreateCommand(sql);
         Add(command, "id", deployment.Id, DbType.String);
@@ -69,7 +69,7 @@ public sealed class PostgresDeploymentStore(DbDataSource source) : IDeploymentSt
     {
         const string sql = """
             SELECT id, project_id, status::text, "createdAt", "updatedAt", execution_name
-            FROM "Deployment" WHERE status IN ('QUEUED', 'IN_PROGRESS')
+            FROM "Deployment" WHERE azure_managed AND status IN ('QUEUED', 'IN_PROGRESS')
             ORDER BY (status = 'QUEUED'), "updatedAt", id LIMIT @limit
             """;
         await using DbCommand command = source.CreateCommand(sql);
@@ -89,7 +89,7 @@ public sealed class PostgresDeploymentStore(DbDataSource source) : IDeploymentSt
         const string sql = """
             UPDATE "Deployment"
             SET status = CAST(@status AS "DeployementStatus"), execution_name = @execution, "updatedAt" = @updated
-            WHERE id = @id AND status = CAST(@previousStatus AS "DeployementStatus")
+            WHERE id = @id AND azure_managed AND status = CAST(@previousStatus AS "DeployementStatus")
                 AND execution_name IS NOT DISTINCT FROM @previousExecution
             """;
         await using DbCommand command = source.CreateCommand(sql);

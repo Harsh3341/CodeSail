@@ -8,7 +8,7 @@ internal sealed class PostgresHealthCheck(DbDataSource source) : IHealthCheck
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
         await using DbCommand command = source.CreateCommand("""
-            SELECT execution_name FROM "Deployment" LIMIT 1
+            SELECT execution_name, azure_managed FROM "Deployment" LIMIT 1
             """);
         await command.ExecuteScalarAsync(cancellationToken);
         return HealthCheckResult.Healthy();
