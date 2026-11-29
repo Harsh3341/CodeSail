@@ -36,7 +36,7 @@ export default function Page() {
 
   const onSubmit = async (data: z.infer<typeof FormSchema>) => {
     const response = await axios.post(
-      "http://localhost:9000/deploy",
+      "/api/codesail/deploy",
       {
         projectId: data.projectLink,
       },
