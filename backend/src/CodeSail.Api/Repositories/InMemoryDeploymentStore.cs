@@ -34,4 +34,21 @@ public sealed class InMemoryDeploymentStore : IDeploymentStore
 
     public Task<Deployment?> FindDeploymentAsync(string id, CancellationToken cancellationToken) =>
         Task.FromResult(deployments.GetValueOrDefault(id));
+
+    public Task<IReadOnlyList<Deployment>> ListActiveAsync(int limit, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Deployment>>(deployments.Values
+            .Where(deployment => deployment.Status is DeploymentStatus.QUEUED or DeploymentStatus.IN_PROGRESS)
+            .OrderBy(deployment => deployment.Status == DeploymentStatus.QUEUED)
+            .ThenBy(deployment => deployment.UpdatedAt).Take(limit).ToArray());
+
+    public Task<bool> TryUpdateAsync(Deployment previous, Deployment next, CancellationToken cancellationToken) =>
+        Task.FromResult(deployments.TryUpdate(previous.Id, next, previous));
+
+    public Task<Deployment?> FindPublishedAsync(string subDomain, CancellationToken cancellationToken) =>
+        Task.FromResult(deployments.Values
+            .Where(deployment => deployment.Status == DeploymentStatus.COMPLETED && deployment.ExecutionName is not null &&
+                projects.TryGetValue(deployment.ProjectId, out Project? project) &&
+                (project.SubDomain == subDomain || project.Id == subDomain))
+            .OrderByDescending(deployment => deployment.CreatedAt).ThenByDescending(deployment => deployment.Id)
+            .FirstOrDefault());
 }

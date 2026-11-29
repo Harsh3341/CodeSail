@@ -1,4 +1,5 @@
 using CodeSail.Api.DTOs;
+using CodeSail.Api.Services;
 using CodeSail.Core;
 using CodeSail.Core.Repositories;
 using CodeSail.Core.Services;
@@ -7,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace CodeSail.Api.Controllers;
 
 [ApiController]
-public sealed class DeploymentsController(DeploymentService service, IDeploymentStore store) : ControllerBase
+public sealed class DeploymentsController(DeploymentService service, IDeploymentStore store, IBuildLogs buildLogs) : ControllerBase
 {
     [HttpPost("/project")]
     public async Task<IActionResult> CreateProject(CreateProjectRequest request, CancellationToken cancellationToken)
@@ -51,6 +52,6 @@ public sealed class DeploymentsController(DeploymentService service, IDeployment
     public async Task<IActionResult> GetLogs(string id, CancellationToken cancellationToken)
     {
         Deployment? deployment = await store.FindDeploymentAsync(id, cancellationToken);
-        return deployment is null ? NotFound() : Ok(new { logs = Array.Empty<BuildLog>() });
+        return deployment is null ? NotFound() : Ok(new { logs = await buildLogs.ReadAsync(deployment, cancellationToken) });
     }
 }
