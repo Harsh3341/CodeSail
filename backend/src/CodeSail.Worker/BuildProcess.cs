@@ -8,6 +8,7 @@ internal static class BuildProcess
         CancellationToken cancellationToken)
     {
         ProcessStartInfo startInfo = new(executable) { WorkingDirectory = directory, UseShellExecute = false };
+        // Do not pass the upload URL or platform environment to commands from the repository.
         startInfo.Environment.Clear();
         startInfo.Environment["PATH"] = Environment.GetEnvironmentVariable("PATH");
         startInfo.Environment["HOME"] = home;

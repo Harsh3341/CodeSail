@@ -15,6 +15,7 @@ export async function POST(
     return Response.json({ error: "Invalid origin" }, { status: 403 });
   }
 
+  // Only the local operator console may forward the server-side Azure API key.
   const key = process.env.CODESAIL_API_KEY;
   const localRequest = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(host ?? "");
   if (key && (process.env.NODE_ENV !== "development" || !localRequest)) {

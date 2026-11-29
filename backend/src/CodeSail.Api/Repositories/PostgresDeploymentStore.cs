@@ -127,6 +127,7 @@ public sealed class PostgresDeploymentStore(DbDataSource source) : IDeploymentSt
         Enum.Parse<DeploymentStatus>(reader.GetString(2)), ReadTimestamp(reader, 3), ReadTimestamp(reader, 4),
         reader.IsDBNull(5) ? null : reader.GetString(5));
 
+    // The legacy schema stores UTC values in columns without a time zone.
     private static DateTimeOffset ReadTimestamp(DbDataReader reader, int ordinal) =>
         new(DateTime.SpecifyKind(reader.GetDateTime(ordinal), DateTimeKind.Utc));
 

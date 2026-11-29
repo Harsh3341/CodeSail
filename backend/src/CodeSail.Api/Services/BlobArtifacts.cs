@@ -21,6 +21,7 @@ public sealed class BlobArtifacts(BlobServiceClient client, TimeProvider clock) 
         DateTimeOffset start = clock.GetUtcNow().AddMinutes(-5);
         DateTimeOffset expiry = start.AddMinutes(35);
         UserDelegationKey key = (await client.GetUserDelegationKeyAsync(start, expiry, cancellationToken)).Value;
+        // The job can upload only to its own container; the preview app reads it with a separate identity.
         BlobSasBuilder sas = new(BlobContainerSasPermissions.Create | BlobContainerSasPermissions.Write, expiry)
         {
             BlobContainerName = container.Name,

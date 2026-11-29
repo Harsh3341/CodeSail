@@ -73,6 +73,7 @@ public sealed class DeploymentWorker(IDeploymentStore store, ContainerAppsBuilds
 
     private async Task RecoverLaunchAsync(Deployment deployment, TimeSpan age, CancellationToken cancellationToken)
     {
+        // Give the original launch time to finish before looking for its execution in Azure.
         if (age < TimeSpan.FromMinutes(3))
         {
             return;
@@ -93,6 +94,7 @@ public sealed class DeploymentWorker(IDeploymentStore store, ContainerAppsBuilds
 
     private async Task StartAsync(Deployment deployment, CancellationToken stoppingToken)
     {
+        // Claim the row before calling Azure so overlapping app revisions cannot launch the same build.
         Deployment claimed = deployment with { Status = DeploymentStatus.IN_PROGRESS, UpdatedAt = clock.GetUtcNow() };
         if (!await store.TryUpdateAsync(deployment, claimed, stoppingToken))
         {
