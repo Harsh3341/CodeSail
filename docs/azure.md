@@ -81,5 +81,5 @@ To use the operator dashboard against Azure, set `CODESAIL_API_URL` and `CODESAI
 ## Operations
 
 - Builds allow public HTTPS GitHub repositories that use npm and publish `dist`. The worker has a 12-minute build and upload deadline.
-- If the control app stops after Azure accepts a job but before recording its execution name, the deployment fails instead of being replayed. Check the Azure job history, then submit a new deployment.
+- If the control app stops after Azure accepts a job, it looks for the deployment ID in Azure execution history on restart. It never automatically replays an interrupted launch. If no matching execution is found, check the Azure job history before submitting a new deployment.
 - Log queries return up to 1,000 lines from the last seven days. Keep the storage account private, rotate operator and registry credentials, and monitor artifact, build, and log-storage costs.

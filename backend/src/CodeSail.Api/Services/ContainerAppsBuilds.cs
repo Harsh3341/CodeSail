@@ -18,7 +18,7 @@ public sealed partial class ContainerAppsBuilds(HttpClient client, TokenCredenti
     private static readonly TokenRequestContext LogsScope = new(["https://api.loganalytics.io/.default"]);
     private readonly AzureOptions settings = options.Value;
 
-    public async Task<string> StartAsync(string repository, Uri uploadUri, CancellationToken cancellationToken)
+    public async Task<string> StartAsync(string deploymentId, string repository, Uri uploadUri, CancellationToken cancellationToken)
     {
         Uri uri = JobUri("start");
         HttpMethod method = HttpMethod.Post;
@@ -34,7 +34,8 @@ public sealed partial class ContainerAppsBuilds(HttpClient client, TokenCredenti
                     env = new[]
                     {
                         new { name = "GIT_REPOSITORY_URL", value = repository },
-                        new { name = "ARTIFACT_UPLOAD_URL", value = uploadUri.AbsoluteUri }
+                        new { name = "ARTIFACT_UPLOAD_URL", value = uploadUri.AbsoluteUri },
+                        new { name = "DEPLOYMENT_ID", value = deploymentId }
                     }
                 }
             }
@@ -49,7 +50,7 @@ public sealed partial class ContainerAppsBuilds(HttpClient client, TokenCredenti
             {
                 using JsonDocument document = JsonDocument.Parse(body);
                 if (document.RootElement.TryGetProperty("name", out JsonElement name) &&
-                    name.GetString() is string execution && ExecutionName().IsMatch(execution))
+                    name.GetString() is string execution && IsExecutionName(execution))
                 {
                     return execution;
                 }
@@ -62,21 +63,63 @@ public sealed partial class ContainerAppsBuilds(HttpClient client, TokenCredenti
 
             if (response.Headers.Location is Uri location)
             {
-                uri = new Uri(uri, location);
+                uri = ArmContinuation(uri, location.OriginalString);
             }
             else if (method == HttpMethod.Post)
             {
                 throw new InvalidOperationException("Azure did not return a build operation URL.");
             }
 
-            if (uri.Scheme != Uri.UriSchemeHttps || !uri.Host.Equals(ArmHost, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException("Azure returned an unexpected operation URL.");
-            }
-
             method = HttpMethod.Get;
             payload = null;
             await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+        }
+    }
+
+    public async Task<string?> FindExecutionAsync(string deploymentId, DateTimeOffset claimedAt, CancellationToken cancellationToken)
+    {
+        Uri uri = JobUri("executions");
+        while (true)
+        {
+            using HttpResponseMessage response = await SendAsync(HttpMethod.Get, uri, ArmScope, null, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            JsonElement page = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            foreach (JsonElement execution in page.GetProperty("value").EnumerateArray())
+            {
+                string? name = execution.GetProperty("name").GetString();
+                JsonElement properties = execution.GetProperty("properties");
+                if (name is null || !IsExecutionName(name) ||
+                    (properties.TryGetProperty("startTime", out JsonElement start) && start.TryGetDateTimeOffset(out DateTimeOffset startedAt) &&
+                        startedAt < claimedAt.AddMinutes(-1)))
+                {
+                    continue;
+                }
+
+                if (!properties.TryGetProperty("template", out JsonElement template) || template.ValueKind == JsonValueKind.Null)
+                {
+                    using HttpResponseMessage detail = await SendAsync(HttpMethod.Get, JobUri($"executions/{name}"), ArmScope, null, cancellationToken);
+                    if (detail.StatusCode == HttpStatusCode.NotFound)
+                    {
+                        continue;
+                    }
+
+                    detail.EnsureSuccessStatusCode();
+                    JsonElement result = await detail.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+                    result.GetProperty("properties").TryGetProperty("template", out template);
+                }
+
+                if (HasDeploymentId(template, deploymentId))
+                {
+                    return name;
+                }
+            }
+
+            if (!page.TryGetProperty("nextLink", out JsonElement next) || next.GetString() is not { Length: > 0 } link)
+            {
+                return null;
+            }
+
+            uri = ArmContinuation(uri, link);
         }
     }
 
@@ -101,7 +144,7 @@ public sealed partial class ContainerAppsBuilds(HttpClient client, TokenCredenti
 
     public async Task<IReadOnlyList<BuildLog>> ReadAsync(Deployment deployment, CancellationToken cancellationToken)
     {
-        if (deployment.ExecutionName is not string execution || !ExecutionName().IsMatch(execution))
+        if (deployment.ExecutionName is not string execution || !IsExecutionName(execution))
         {
             return [];
         }
@@ -125,6 +168,33 @@ public sealed partial class ContainerAppsBuilds(HttpClient client, TokenCredenti
     }
 
     private Uri JobUri(string operation) => new($"https://{ArmHost}{settings.JobResourceId}/{operation}?{ApiVersion}");
+
+    private bool IsExecutionName(string name) => ExecutionName().IsMatch(name) &&
+        name.StartsWith(settings.JobResourceId[(settings.JobResourceId.LastIndexOf('/') + 1)..] + "-", StringComparison.Ordinal);
+
+    private static Uri ArmContinuation(Uri current, string link)
+    {
+        Uri uri = new(current, link);
+        if (uri.Scheme != Uri.UriSchemeHttps || !uri.Host.Equals(ArmHost, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Azure returned an unexpected operation URL.");
+        }
+
+        return uri;
+    }
+
+    private static bool HasDeploymentId(JsonElement template, string deploymentId)
+    {
+        if (template.ValueKind != JsonValueKind.Object || !template.TryGetProperty("containers", out JsonElement containers))
+        {
+            return false;
+        }
+
+        return containers.EnumerateArray().Any(container => container.GetProperty("name").GetString() == "builder" &&
+            container.TryGetProperty("env", out JsonElement environment) && environment.EnumerateArray().Any(variable =>
+                variable.GetProperty("name").GetString() == "DEPLOYMENT_ID" &&
+                variable.TryGetProperty("value", out JsonElement value) && value.GetString() == deploymentId));
+    }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, TokenRequestContext scope,
         HttpContent? content, CancellationToken cancellationToken)

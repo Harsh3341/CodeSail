@@ -48,16 +48,7 @@ public sealed class DeploymentWorker(IDeploymentStore store, ContainerAppsBuilds
         TimeSpan age = clock.GetUtcNow() - deployment.UpdatedAt;
         if (deployment.ExecutionName is null)
         {
-            if (age > TimeSpan.FromMinutes(3))
-            {
-                await FinishAsync(deployment, DeploymentStatus.FAILED, cancellationToken);
-            }
-            return;
-        }
-
-        if (age > TimeSpan.FromMinutes(25))
-        {
-            await FinishAsync(deployment, DeploymentStatus.FAILED, cancellationToken);
+            await RecoverLaunchAsync(deployment, age, cancellationToken);
             return;
         }
 
@@ -69,9 +60,34 @@ public sealed class DeploymentWorker(IDeploymentStore store, ContainerAppsBuilds
             status = DeploymentStatus.FAILED;
         }
 
+        if (status == DeploymentStatus.IN_PROGRESS && age > TimeSpan.FromMinutes(25))
+        {
+            status = DeploymentStatus.FAILED;
+        }
+
         if (status is DeploymentStatus.COMPLETED or DeploymentStatus.FAILED)
         {
             await FinishAsync(deployment, status, cancellationToken);
+        }
+    }
+
+    private async Task RecoverLaunchAsync(Deployment deployment, TimeSpan age, CancellationToken cancellationToken)
+    {
+        if (age < TimeSpan.FromMinutes(3))
+        {
+            return;
+        }
+
+        using CancellationTokenSource lookup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lookup.CancelAfter(TimeSpan.FromSeconds(20));
+        string? execution = await builds.FindExecutionAsync(deployment.Id, deployment.UpdatedAt, lookup.Token);
+        if (execution is not null)
+        {
+            await SaveExecutionAsync(deployment, execution, cancellationToken);
+        }
+        else if (age > TimeSpan.FromMinutes(5))
+        {
+            await FinishAsync(deployment, DeploymentStatus.FAILED, cancellationToken);
         }
     }
 
@@ -90,23 +106,36 @@ public sealed class DeploymentWorker(IDeploymentStore store, ContainerAppsBuilds
             return;
         }
 
-        string execution;
+        Uri uploadUri;
         using CancellationTokenSource launch = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         launch.CancelAfter(TimeSpan.FromSeconds(60));
         try
         {
-            Uri uploadUri = await artifacts.PrepareUploadAsync(claimed.Id, launch.Token);
-            execution = await builds.StartAsync(project.GithubUrl, uploadUri, launch.Token);
+            uploadUri = await artifacts.PrepareUploadAsync(claimed.Id, launch.Token);
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {
-            logger.LogWarning("Could not start build {DeploymentId} ({ErrorType}).", claimed.Id, exception.GetType().Name);
+            logger.LogWarning("Could not stage artifacts for {DeploymentId} ({ErrorType}).", claimed.Id, exception.GetType().Name);
             await FinishAsync(claimed, DeploymentStatus.FAILED, stoppingToken);
             return;
         }
 
-        await store.TryUpdateAsync(claimed, claimed with { ExecutionName = execution, UpdatedAt = clock.GetUtcNow() }, stoppingToken);
+        string execution;
+        try
+        {
+            execution = await builds.StartAsync(claimed.Id, project.GithubUrl, uploadUri, launch.Token);
+        }
+        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Could not confirm build launch for {DeploymentId} ({ErrorType}).", claimed.Id, exception.GetType().Name);
+            return;
+        }
+
+        await SaveExecutionAsync(claimed, execution, stoppingToken);
     }
+
+    private Task<bool> SaveExecutionAsync(Deployment deployment, string execution, CancellationToken cancellationToken) =>
+        store.TryUpdateAsync(deployment, deployment with { ExecutionName = execution, UpdatedAt = clock.GetUtcNow() }, cancellationToken);
 
     private Task<bool> FinishAsync(Deployment deployment, DeploymentStatus status, CancellationToken cancellationToken) =>
         store.TryUpdateAsync(deployment, deployment with { Status = status, UpdatedAt = clock.GetUtcNow() }, cancellationToken);

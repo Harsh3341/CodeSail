@@ -7,7 +7,7 @@ RUN dotnet publish src/CodeSail.Worker -c Release -o /out --no-self-contained
 
 FROM node:24-bookworm-slim AS node
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0-bookworm-slim
+FROM mcr.microsoft.com/dotnet/runtime:10.0-noble
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates libatomic1 && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/ /usr/local/
 WORKDIR /app
