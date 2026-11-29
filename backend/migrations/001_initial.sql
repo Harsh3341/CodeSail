@@ -1,7 +1,5 @@
--- CreateEnum
 CREATE TYPE "DeployementStatus" AS ENUM ('NOT_STARTED', 'QUEUED', 'IN_PROGRESS', 'COMPLETED', 'FAILED');
 
--- CreateTable
 CREATE TABLE "Project" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -14,7 +12,6 @@ CREATE TABLE "Project" (
     CONSTRAINT "Project_pkey" PRIMARY KEY ("id")
 );
 
--- CreateTable
 CREATE TABLE "Deployment" (
     "id" TEXT NOT NULL,
     "project_id" TEXT NOT NULL,
@@ -25,5 +22,4 @@ CREATE TABLE "Deployment" (
     CONSTRAINT "Deployment_pkey" PRIMARY KEY ("id")
 );
 
--- AddForeignKey
 ALTER TABLE "Deployment" ADD CONSTRAINT "Deployment_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "Project"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
