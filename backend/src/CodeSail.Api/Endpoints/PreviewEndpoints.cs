@@ -35,6 +35,19 @@ public static partial class PreviewEndpoints
 
             string artifactPath = path.Length == 0 || path.EndsWith('/') ? $"{path}index.html" : path;
             PreviewArtifact? artifact = await artifacts.DownloadAsync(deployment.Id, artifactPath, cancellationToken);
+
+            // Redirect directory indexes first so browsers resolve relative assets from the right path.
+            if (artifact is null && path.Length > 0 && !path.EndsWith('/') && !Path.HasExtension(path))
+            {
+                PreviewArtifact? directoryIndex = await artifacts.DownloadAsync(deployment.Id, $"{path}/index.html", cancellationToken);
+                if (directoryIndex is not null)
+                {
+                    await directoryIndex.Content.DisposeAsync();
+                    string localUrl = new PathString($"/{path}/").ToUriComponent() + context.Request.QueryString.ToUriComponent();
+                    return Results.LocalRedirect(localUrl);
+                }
+            }
+
             if (artifact is null && !Path.HasExtension(path) && artifactPath != "index.html" &&
                 context.Request.GetTypedHeaders().Accept?.Any(type => type.MediaType == "text/html") == true)
             {
