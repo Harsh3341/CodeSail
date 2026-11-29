@@ -37,7 +37,7 @@ export default function UserInput() {
   const [projectID, setProjectID] = useState("");
 
   const onSubmit = async (data: z.infer<typeof FormSchema>) => {
-    const response = await axios.post("http://localhost:9000/project", data, {
+    const response = await axios.post("/api/codesail/project", data, {
       headers: {
         "Content-Type": "application/json",
       },

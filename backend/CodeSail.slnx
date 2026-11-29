@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/CodeSail.Api/CodeSail.Api.csproj" />
+  <Project Path="src/CodeSail.Cloud/CodeSail.Cloud.csproj" />
+  <Project Path="src/CodeSail.Core/CodeSail.Core.csproj" />
+  <Project Path="src/CodeSail.Worker/CodeSail.Worker.csproj" />
+  <Project Path="tests/CodeSail.Tests/CodeSail.Tests.csproj" />
+</Solution>
